@@ -1,0 +1,37 @@
+# Secrets
+key.env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node / Next.js
+frontend-next/node_modules/
+frontend-next/.next/
+frontend-next/out/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Logs
+*.log
+
+# Local SQLite / dev DB files
+*.db
+
+# Office temp files
+~$*.docx
+~$*.xlsx
+~$*.pptx

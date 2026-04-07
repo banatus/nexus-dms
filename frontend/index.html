@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus Banking DMS</title>
+    <meta name="description" content="Banking Document Management System Core">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="logo">
+                <i class="ri-bank-card-fill"></i>
+                <span>Nexus<b>DMS</b></span>
+            </div>
+            <nav class="nav-menu">
+                <a href="#" class="nav-item active" data-target="dashboard-view">
+                    <i class="ri-dashboard-fill"></i>
+                    <span>Dashboard</span>
+                </a>
+                <a href="#" class="nav-item" data-target="upload-view">
+                    <i class="ri-upload-cloud-2-line"></i>
+                    <span>Ingestion</span>
+                </a>
+                <a href="#" class="nav-item" data-target="search-view">
+                    <i class="ri-search-eye-line"></i>
+                    <span>Discovery</span>
+                </a>
+                <a href="#" class="nav-item admin-only" data-target="users-view" style="display: none;">
+                    <i class="ri-user-settings-line"></i>
+                    <span>Users</span>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="top-header">
+                <div class="header-title">
+                    <h1 id="page-title">Document Ingestion</h1>
+                </div>
+                <div class="user-profile" style="display: flex; align-items: center; gap: 16px;">
+                    <button class="btn-secondary" id="logout-btn"><i class="ri-logout-box-r-line"></i> Logout</button>
+                    <img src="https://ui-avatars.com/api/?name=User&background=random" id="profile-pic" alt="User">
+                </div>
+            </header>
+
+            <div class="content-wrapper">
+                <!-- Dashboard View -->
+                <section id="dashboard-view" class="view-section active">
+                    <div class="dashboard-grid">
+                        <div class="stat-card glass-panel">
+                            <div class="stat-icon documents"><i class="ri-folder-chart-line"></i></div>
+                            <div class="stat-info">
+                                <h3>Total Documents</h3>
+                                <p id="dash-total-docs" class="stat-value">--</p>
+                                <span class="stat-subtitle">Indexed in Database</span>
+                            </div>
+                        </div>
+                        <div class="stat-card glass-panel">
+                            <div class="stat-icon storage"><i class="ri-database-2-line"></i></div>
+                            <div class="stat-info">
+                                <h3>Storage Used</h3>
+                                <p id="dash-total-storage" class="stat-value">-- <span>MB</span></p>
+                                <span class="stat-subtitle">Consumed in MinIO Data Lake</span>
+                            </div>
+                        </div>
+                        <div class="stat-card glass-panel" style="grid-column: span 2;">
+                            <canvas id="classChart" style="max-height: 250px;"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="dashboard-activity glass-panel" style="margin-top: 24px;">
+                        <h3
+                            style="margin-bottom: 16px; border-bottom: 1px dotted var(--border-color); padding-bottom: 8px;">
+                            <i class="ri-history-line"></i> Recent Activity Feed
+                        </h3>
+                        <div id="recent-activity-feed" class="timeline">
+                            <p style="color:var(--text-secondary);">Loading activity...</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Upload View -->
+                <section id="upload-view" class="view-section">
+                    <div class="upload-card glass-panel">
+                        <h2>Upload Document</h2>
+                        <p class="subtitle">Securely ingest PDFs, TIFFs, or JPEGs into the MinIO storage.</p>
+
+                        <form id="upload-form" class="upload-form">
+                            <div class="form-group">
+                                <label for="customer_id">Customer ID (Optional)</label>
+                                <input type="text" id="customer_id" name="customer_id" placeholder="e.g. CUST-10042">
+                            </div>
+
+                            <div class="file-drop-area" id="drop-area">
+                                <i class="ri-file-upload-line icon-large"></i>
+                                <h3>Drag & Drop your file here</h3>
+                                <p>or click to browse</p>
+                                <input type="file" id="file-input" name="file" accept=".pdf,.jpg,.jpeg,.png,.tiff"
+                                    required>
+                            </div>
+                            <div id="file-name-display" class="file-name-display"></div>
+
+                            <button type="submit" class="btn-primary" id="upload-btn">
+                                <span>Ingest Document</span>
+                                <i class="ri-arrow-right-line"></i>
+                            </button>
+                        </form>
+
+                        <!-- Status indicator -->
+                        <div id="upload-status" class="status-message hidden"></div>
+                    </div>
+                </section>
+
+                <!-- Search View -->
+                <section id="search-view" class="view-section">
+                    <div class="search-header glass-panel">
+                        <div class="search-box">
+                            <i class="ri-search-2-line"></i>
+                            <input type="text" id="search-input"
+                                placeholder="Semantic search queries or keywords (e.g. 'KYC form')">
+                            <button id="search-btn" class="btn-primary small">Search</button>
+                        </div>
+                    </div>
+
+                    <div class="search-results" id="search-results">
+                        <div class="empty-state">
+                            <i class="ri-file-search-line"></i>
+                            <p>Enter a query to search across all indexed documents.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Users View -->
+                <section id="users-view" class="view-section admin-only" style="display: none;">
+                    <div class="upload-card glass-panel" style="margin-bottom: 24px;">
+                        <h2><i class="ri-user-settings-line"></i> Add New User</h2>
+                        <p class="subtitle">Create staff or admin accounts.</p>
+                        <form id="create-user-form"
+                            style="display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap;">
+                            <div class="form-group" style="flex: 1; min-width: 200px;">
+                                <label>Username</label>
+                                <input type="text" id="new-username" required>
+                            </div>
+                            <div class="form-group" style="flex: 1; min-width: 200px;">
+                                <label>Password</label>
+                                <input type="password" id="new-password" required>
+                            </div>
+                            <div class="form-group" style="flex: 1; min-width: 150px;">
+                                <label>Role</label>
+                                <select id="new-role"
+                                    style="width: 100%; padding: 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-color); color: white; border-radius: 8px;">
+                                    <option value="staff">Staff</option>
+                                    <option value="admin">Admin</option>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn-primary" style="margin-bottom: 12px;"><i
+                                    class="ri-user-add-line"></i> Create</button>
+                        </form>
+                    </div>
+
+                    <div class="glass-panel" style="padding: 24px;">
+                        <h3>Active Users</h3>
+                        <div id="users-list" style="margin-top: 16px;">
+                            <p>Loading users...</p>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- Audit Trail Modal -->
+    <div id="auditModal" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title"><i class="ri-history-line"></i> Document Audit Trail</h3>
+                <button class="close-modal" onclick="closeAuditModal()"><i class="ri-close-line"></i></button>
+            </div>
+            <div class="modal-body" id="auditTimeline">
+                <!-- Timeline items will be injected here -->
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,12 @@
+# Test requirements — install these inside the backend container
+# or in a local virtual environment
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+httpx>=0.24.0
+fastapi[all]>=0.100.0
+sqlalchemy>=2.0.0
+python-multipart>=0.0.6
+# Already present in backend/requirements.txt but listed here for clarity:
+passlib[bcrypt]
+bcrypt==3.2.0
+PyJWT
