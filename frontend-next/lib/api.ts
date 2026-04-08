@@ -5,7 +5,19 @@ function getToken(): string {
 }
 
 function authHeaders(): HeadersInit {
-  return { Authorization: `Bearer ${getToken()}` };
+  const t = getToken();
+  if (!t) return {};
+  return { Authorization: `Bearer ${t}` };
+}
+
+async function throwIfUnauthorized(res: Response) {
+  if (res.status !== 401) return;
+  try {
+    localStorage.removeItem('dms_token');
+  } catch {
+    /* ignore */
+  }
+  throw new Error('Session expired. Please login again.');
 }
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
@@ -20,12 +32,14 @@ export async function apiLogin(username: string, password: string) {
 
 export async function apiGetMe() {
   const res = await fetch(`${API_BASE}/users/me`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Unauthorized');
   return res.json();
 }
 
 export async function apiLogout() {
   const res = await fetch(`${API_BASE}/logout`, { method: 'POST', headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Logout failed');
   return res.json();
 }
@@ -33,6 +47,7 @@ export async function apiLogout() {
 // ── Users ────────────────────────────────────────────────────────────────────
 export async function apiListUsers() {
   const res = await fetch(`${API_BASE}/users/`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch users');
   return res.json();
 }
@@ -43,6 +58,7 @@ export async function apiCreateUser(username: string, password: string, role: st
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ username, password, role }),
   });
+  await throwIfUnauthorized(res);
   if (!res.ok) {
     const err = await res.json();
     throw new Error(err.detail || 'Failed to create user');
@@ -57,6 +73,7 @@ export async function apiUploadDocument(file: File, customerId?: string, retenti
   if (customerId) fd.append('customer_id', customerId);
   if (retentionDays) fd.append('retention_days', String(retentionDays));
   const res = await fetch(`${API_BASE}/upload/`, { method: 'POST', headers: authHeaders(), body: fd });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Upload failed'); }
   return res.json();
 }
@@ -64,6 +81,7 @@ export async function apiUploadDocument(file: File, customerId?: string, retenti
 // ── Search ───────────────────────────────────────────────────────────────────
 export async function apiSearch(query: string) {
   const res = await fetch(`${API_BASE}/search/?q=${encodeURIComponent(query)}`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Search failed');
   return res.json();
 }
@@ -71,6 +89,7 @@ export async function apiSearch(query: string) {
 // ── Download (authenticated; do not put tokens in query strings) ────────────
 export async function apiDownloadDocument(documentId: number, fallbackFilename = 'document') {
   const res = await fetch(`${API_BASE}/documents/${documentId}/download`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) {
     let detail = 'Download failed';
     try {
@@ -110,6 +129,7 @@ export async function apiDownloadDocument(documentId: number, fallbackFilename =
 // ── Delete ───────────────────────────────────────────────────────────────────
 export async function apiDeleteDocument(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}`, { method: 'DELETE', headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Delete failed');
   return res.json();
 }
@@ -117,12 +137,14 @@ export async function apiDeleteDocument(documentId: number) {
 // ── Audit Trail ───────────────────────────────────────────────────────────────
 export async function apiGetAuditTrail(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}/audit`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch audit trail');
   return res.json();
 }
 
 export async function apiExportAuditCSV() {
   const res = await fetch(`${API_BASE}/audit/export`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to export audit logs');
   const blob = await res.blob();
   const url = window.URL.createObjectURL(blob);
@@ -138,6 +160,7 @@ export async function apiExportAuditCSV() {
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export async function apiGetDashboardStats() {
   const res = await fetch(`${API_BASE}/dashboard/stats`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch stats');
   return res.json();
 }
@@ -147,36 +170,42 @@ export async function apiUploadNewVersion(documentId: number, file: File) {
   const fd = new FormData();
   fd.append('file', file);
   const res = await fetch(`${API_BASE}/documents/${documentId}/new-version`, { method: 'POST', headers: authHeaders(), body: fd });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Upload failed'); }
   return res.json();
 }
 
 export async function apiGetDocumentVersions(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}/versions`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch versions');
   return res.json();
 }
 
 export async function apiGetExpiringDocuments(days = 30) {
   const res = await fetch(`${API_BASE}/documents/expiring?days=${days}`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch expiring docs');
   return res.json();
 }
 
 export async function apiGetArchivedDocuments() {
   const res = await fetch(`${API_BASE}/documents/archived`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch archived docs');
   return res.json();
 }
 
 export async function apiArchiveDocument(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}/archive`, { method: 'POST', headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Archive failed'); }
   return res.json();
 }
 
 export async function apiRestoreDocument(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}/restore`, { method: 'POST', headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Restore failed'); }
   return res.json();
 }
@@ -185,18 +214,21 @@ export async function apiRestoreDocument(documentId: number) {
 
 export async function apiSubmitApproval(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}/submit-approval`, { method: 'POST', headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Submit failed'); }
   return res.json();
 }
 
 export async function apiGetPendingApprovals() {
   const res = await fetch(`${API_BASE}/approvals/pending`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch pending approvals');
   return res.json();
 }
 
 export async function apiGetApprovalHistory() {
   const res = await fetch(`${API_BASE}/approvals/history`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch approval history');
   return res.json();
 }
@@ -207,6 +239,7 @@ export async function apiPostCheck(approvalId: number, decision: 'approve' | 're
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ decision, comment })
   });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Check failed'); }
   return res.json();
 }
@@ -217,6 +250,7 @@ export async function apiPostApprove(approvalId: number, decision: 'approve' | '
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ decision, comment })
   });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Approval failed'); }
   return res.json();
 }
@@ -225,6 +259,7 @@ export async function apiPostApprove(approvalId: number, decision: 'approve' | '
 
 export async function apiListWorkflows() {
   const res = await fetch(`${API_BASE}/admin/workflows/`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch workflows');
   return res.json();
 }
@@ -235,12 +270,14 @@ export async function apiSaveWorkflow(rule: any) {
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(rule)
   });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Failed to save workflow'); }
   return res.json();
 }
 
 export async function apiDeleteWorkflow(ruleId: number) {
   const res = await fetch(`${API_BASE}/admin/workflows/${ruleId}`, { method: 'DELETE', headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to delete workflow');
   return res.json();
 }
@@ -251,12 +288,14 @@ export async function apiPostWorkflowAction(approvalId: number, decision: 'appro
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ decision, comment })
   });
+  await throwIfUnauthorized(res);
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Action failed'); }
   return res.json();
 }
 
 export async function apiGetDocumentApproval(documentId: number) {
   const res = await fetch(`${API_BASE}/documents/${documentId}/approval`, { headers: authHeaders() });
+  await throwIfUnauthorized(res);
   if (!res.ok) throw new Error('Failed to fetch document approval');
   return res.json();
 }
