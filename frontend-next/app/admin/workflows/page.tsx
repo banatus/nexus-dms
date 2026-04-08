@@ -17,6 +17,7 @@ interface WorkflowRule {
   name: string;
   document_class: string;
   is_active: boolean;
+  apply_as_default?: boolean;
   steps: WorkflowStep[];
   allowed_submitter_id?: number;
   allowed_submitter_role?: string;
@@ -138,7 +139,7 @@ export default function WorkflowPage() {
             <p style={{ color: '#8b949e', fontSize: 14 }}>กำหนดขั้นตอนการอนุมัติ · ติดตามสถานะ · เห็นภาพรวมทั้งระบบ</p>
           </div>
           <button
-            onClick={() => setEditing({ name: '', document_class: '', is_active: true, steps: [] })}
+            onClick={() => setEditing({ name: '', document_class: '', is_active: true, apply_as_default: false, steps: [] })}
             style={{ padding: '10px 22px', background: '#238636', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600, fontSize: 14 }}
           >+ Create Rule</button>
         </div>
@@ -164,6 +165,11 @@ export default function WorkflowPage() {
                         <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 10, background: 'rgba(47,129,247,0.12)', color: '#2f81f7', border: '1px solid rgba(47,129,247,0.25)', fontWeight: 600 }}>
                           {w.document_class}
                         </span>
+                        {w.apply_as_default && (
+                          <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 10, background: 'rgba(16,185,129,0.12)', color: '#10b981', border: '1px solid rgba(16,185,129,0.25)', fontWeight: 700 }}>
+                            Default Fallback
+                          </span>
+                        )}
                         {!w.is_active && <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 10, background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.2)' }}>Inactive</span>}
                       </div>
 
@@ -356,6 +362,20 @@ export default function WorkflowPage() {
                 <input required value={editing.document_class} onChange={e => setEditing({ ...editing, document_class: e.target.value })}
                   placeholder="e.g. Invoice"
                   style={{ width: '100%', padding: '10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 6, color: '#e6edf3' }} />
+              </div>
+
+              <div style={{ marginBottom: 20, padding: 12, borderRadius: 10, background: 'rgba(47,129,247,0.06)', border: '1px solid rgba(47,129,247,0.2)' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#c9d1d9', fontSize: 13, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={!!editing.apply_as_default}
+                    onChange={e => setEditing({ ...editing, apply_as_default: e.target.checked })}
+                  />
+                  ใช้ Rule นี้เป็นค่าเริ่มต้นเมื่อเอกสารไม่ match class อื่น (Default Fallback)
+                </label>
+                <p style={{ marginTop: 8, marginBottom: 0, fontSize: 11, color: '#8b949e' }}>
+                  ถ้าเปิดใช้งาน ระบบจะใช้ rule นี้สำหรับเอกสารที่ AI จัด class แล้วไม่ตรงกับ rule เฉพาะทางใดๆ
+                </p>
               </div>
 
               {/* ── Submitter Restriction ── */}

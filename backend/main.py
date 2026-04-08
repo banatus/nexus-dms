@@ -19,6 +19,68 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from contextlib import asynccontextmanager
 
+def _normalize_doc_class(value: str) -> str:
+    return "".join((value or "").strip().lower().replace("-", " ").replace("_", " ").split())
+
+def _canonical_doc_class(value: str) -> str:
+    key = _normalize_doc_class(value)
+    alias_map = {
+        "quotation": "quotation",
+        "ใบเสนอราคา": "quotation",
+        "invoice": "invoice",
+        "ใบแจ้งหนี้": "invoice",
+        "bill": "invoice",
+        "receipt": "receipt",
+        "ใบเสร็จ": "receipt",
+        "purchaseorder": "po",
+        "po": "po",
+        "ใบสั่งซื้อ": "po",
+        "bankstatement": "bankstatement",
+        "statement": "bankstatement",
+        "รายการเดินบัญชี": "bankstatement",
+        "idcard": "idcard",
+        "บัตรประชาชน": "idcard",
+        "kycform": "kyc",
+        "kyc": "kyc",
+    }
+    return alias_map.get(key, key)
+
+def _find_matching_rule_for_doc_class(db: Session, doc_class_raw: str):
+    from sqlalchemy import func
+
+    value = (doc_class_raw or "").strip()
+    if not value:
+        return None
+
+    # 1) Exact match
+    rule = db.query(models.WorkflowRule).filter(
+        models.WorkflowRule.document_class == value,
+        models.WorkflowRule.is_active == True
+    ).first()
+    if rule:
+        return rule
+
+    # 2) Case-insensitive + trimmed match
+    rule = db.query(models.WorkflowRule).filter(
+        func.lower(func.trim(models.WorkflowRule.document_class)) == value.lower(),
+        models.WorkflowRule.is_active == True
+    ).first()
+    if rule:
+        return rule
+
+    # 3) Canonical alias match (TH/EN)
+    canonical = _canonical_doc_class(value)
+    candidates = db.query(models.WorkflowRule).filter(models.WorkflowRule.is_active == True).all()
+    matched = next((r for r in candidates if _canonical_doc_class(r.document_class) == canonical), None)
+    if matched:
+        return matched
+
+    # 4) Default rule fallback
+    return db.query(models.WorkflowRule).filter(
+        models.WorkflowRule.is_active == True,
+        models.WorkflowRule.apply_as_default == True
+    ).order_by(models.WorkflowRule.id.desc()).first()
+
 def run_migrations(conn):
     """Safely add new columns to existing tables using ALTER TABLE IF NOT EXISTS."""
     from sqlalchemy import text
@@ -35,6 +97,8 @@ def run_migrations(conn):
         # Phase 9: Submitter restriction
         "ALTER TABLE workflow_rules ADD COLUMN IF NOT EXISTS allowed_submitter_id INTEGER",
         "ALTER TABLE workflow_rules ADD COLUMN IF NOT EXISTS allowed_submitter_role VARCHAR",
+        # Phase 10: Default workflow fallback
+        "ALTER TABLE workflow_rules ADD COLUMN IF NOT EXISTS apply_as_default BOOLEAN DEFAULT FALSE NOT NULL",
     ]
     for sql in migrations:
         try:
@@ -547,16 +611,17 @@ async def submit_for_approval(
     # Check no pending approval already exists
     existing = db.query(models.ApprovalRequest).filter(
         models.ApprovalRequest.document_id == document_id,
-        models.ApprovalRequest.status.in_(["pending_check", "pending_approval"])
+        (
+            models.ApprovalRequest.status.in_(["pending_check", "pending_approval"]) |
+            models.ApprovalRequest.status.like("pending_step_%")
+        )
     ).first()
     if existing:
         raise HTTPException(status_code=400, detail="Approval already in progress for this document")
     
     # Phase 8: Lookup Dynamic Workflow Rule
-    rule = db.query(models.WorkflowRule).filter(
-        models.WorkflowRule.document_class == doc.document_class,
-        models.WorkflowRule.is_active == True
-    ).first()
+    doc_class_raw = (doc.document_class or "").strip()
+    rule = _find_matching_rule_for_doc_class(db, doc_class_raw)
     
     if rule and rule.steps:
         # Check submitter restriction
@@ -611,6 +676,10 @@ async def get_pending_approvals(
     
     filtered = []
     for app in results:
+        # Maker-checker separation: submitter should not act on own request.
+        if app.submitted_by == current_user.username:
+            continue
+
         if app.status == "pending_check":
             filtered.append(app)
         elif app.workflow_rule_id:
@@ -664,6 +733,13 @@ async def approval_step_action(
     approval = db.query(models.ApprovalRequest).filter(models.ApprovalRequest.id == approval_id).first()
     if not approval:
         raise HTTPException(status_code=404, detail="Approval not found")
+
+    # Strong guard on API layer: submitter cannot approve/reject their own request.
+    if approval.submitted_by == current_user.username:
+        raise HTTPException(
+            status_code=403,
+            detail="Submitter cannot approve/reject their own document.",
+        )
     
     # Auth Check
     is_authorized = False
@@ -717,9 +793,19 @@ async def approval_step_action(
         else:
             # Legacy Logic
             if approval.status == "pending_check":
-                approval.status = "pending_approval"
-                if doc: doc.status = "pending_approval"
-                audit.log_event(db, approval.document_id, "CHECKER_APPROVED", current_user.username, body.comment)
+                # Backward-compatible safety: if a matching dynamic rule exists with only one step,
+                # complete approval immediately to avoid unnecessary admin final approval.
+                matching_rule = _find_matching_rule_for_doc_class(db, doc.document_class if doc else "")
+                if matching_rule and len(matching_rule.steps) == 1:
+                    approval.status = "approved"
+                    if doc:
+                        doc.status = "approved"
+                    audit.log_event(db, approval.document_id, "WORKFLOW_FINAL_APPROVED", current_user.username)
+                else:
+                    approval.status = "pending_approval"
+                    if doc:
+                        doc.status = "pending_approval"
+                    audit.log_event(db, approval.document_id, "CHECKER_APPROVED", current_user.username, body.comment)
             else:
                 approval.status = "approved"
                 if doc: doc.status = "approved"
@@ -762,10 +848,16 @@ async def create_or_update_workflow(rule: schemas.WorkflowRuleCreate, db: Sessio
         # Update existing (Delete old steps first for simplicity)
         existing.name = rule.name
         existing.is_active = rule.is_active
+        existing.apply_as_default = rule.apply_as_default
         db.query(models.WorkflowStepConfig).filter(models.WorkflowStepConfig.rule_id == existing.id).delete()
         new_rule = existing
     else:
-        new_rule = models.WorkflowRule(name=rule.name, document_class=rule.document_class, is_active=rule.is_active)
+        new_rule = models.WorkflowRule(
+            name=rule.name,
+            document_class=rule.document_class,
+            is_active=rule.is_active,
+            apply_as_default=rule.apply_as_default,
+        )
         db.add(new_rule)
         db.flush() # Get id
     
@@ -782,6 +874,13 @@ async def create_or_update_workflow(rule: schemas.WorkflowRuleCreate, db: Sessio
     # Save submitter restriction
     new_rule.allowed_submitter_id = rule.allowed_submitter_id
     new_rule.allowed_submitter_role = rule.allowed_submitter_role
+
+    # Keep only one default rule at a time (latest saved wins).
+    if new_rule.apply_as_default:
+        db.query(models.WorkflowRule).filter(
+            models.WorkflowRule.id != new_rule.id,
+            models.WorkflowRule.apply_as_default == True
+        ).update({models.WorkflowRule.apply_as_default: False}, synchronize_session=False)
     
     db.commit()
     db.refresh(new_rule)

@@ -123,6 +123,7 @@ class WorkflowRuleBase(BaseModel):
     name: str
     document_class: str
     is_active: bool = True
+    apply_as_default: bool = False
     allowed_submitter_id: Optional[int] = None
     allowed_submitter_role: Optional[str] = None
 

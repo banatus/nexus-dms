@@ -86,6 +86,8 @@ class WorkflowRule(Base):
     name = Column(String, index=True)
     document_class = Column(String, unique=True, index=True) # e.g. "Invoice"
     is_active = Column(Boolean, default=True)
+    # If True, this rule is used when no class-specific rule matches.
+    apply_as_default = Column(Boolean, default=False, nullable=False)
     # Submitter restriction: None = any user, specific user/role
     allowed_submitter_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     allowed_submitter_role = Column(String, nullable=True)  # "staff", "admin", or None = any
